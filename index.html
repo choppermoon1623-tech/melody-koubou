@@ -654,24 +654,29 @@ function syncControls(){
 
 /* ===== 音 ===== */
 let AC=null,OUT=null;const live=new Set();
+// 教室のスピーカーでも聞こえるように、全体を持ち上げてコンプレッサーで割れないようにする
+function buildOut(ac){
+  const comp=ac.createDynamicsCompressor();comp.threshold.value=-20;comp.knee.value=10;comp.ratio.value=4;comp.attack.value=.003;comp.release.value=.2;comp.connect(ac.destination);
+  const out=ac.createGain();out.gain.value=1.5;out.connect(comp);
+  const conv=ac.createConvolver(),len=ac.sampleRate*1.4,buf=ac.createBuffer(2,len,ac.sampleRate);
+  for(let c=0;c<2;c++){const d=buf.getChannelData(c);for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/len,3);}
+  conv.buffer=buf;const wet=ac.createGain();wet.gain.value=.14;out.connect(conv);conv.connect(wet);wet.connect(comp);
+  return out;
+}
 function audio(){
-  if(!AC){AC=new (window.AudioContext||window.webkitAudioContext)();
-    const comp=AC.createDynamicsCompressor();comp.threshold.value=-16;comp.ratio.value=3;comp.connect(AC.destination);
-    OUT=AC.createGain();OUT.gain.value=.9;OUT.connect(comp);
-    const conv=AC.createConvolver(),len=AC.sampleRate*1.4,buf=AC.createBuffer(2,len,AC.sampleRate);
-    for(let c=0;c<2;c++){const d=buf.getChannelData(c);for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/len,3);}
-    conv.buffer=buf;const wet=AC.createGain();wet.gain.value=.16;OUT.connect(conv);conv.connect(wet);wet.connect(comp);}
+  if(!AC){AC=new (window.AudioContext||window.webkitAudioContext)();OUT=buildOut(AC);}
   if(AC.state==='suspended')AC.resume();return AC;
 }
 const mtof=m=>440*Math.pow(2,(m-69)/12);
 function osc(type,f,t,stop,dest){const o=AC.createOscillator();o.type=type;o.frequency.value=f;o.connect(dest);o.start(t);o.stop(stop);live.add(o);o.onended=()=>live.delete(o);return o;}
 function piano(m,t,dur,vel){
   const f=mtof(m),g=AC.createGain(),lp=AC.createBiquadFilter(),end=t+Math.max(dur,.05);
-  lp.type='lowpass';lp.frequency.setValueAtTime(Math.min(9000,f*7),t);lp.frequency.exponentialRampToValueAtTime(Math.max(400,f*2.2),end+.3);
-  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vel,t+.006);g.gain.setTargetAtTime(vel*.3,t+.01,.35);
+  // こもらないよう、フィルターは閉じきらない（倍音で和音の響きを聞き取りやすく）
+  lp.type='lowpass';lp.frequency.setValueAtTime(Math.min(9000,f*8),t);lp.frequency.exponentialRampToValueAtTime(Math.max(1500,f*4.5),end+.3);
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vel,t+.006);g.gain.setTargetAtTime(vel*.38,t+.01,.55);
   g.gain.setTargetAtTime(0,end,.07);
   lp.connect(g);g.connect(OUT);
-  [[1,1],[2,.42],[3,.16],[4,.08]].forEach(([h,a])=>{const og=AC.createGain();og.gain.value=a;og.connect(lp);osc('sine',f*h,t,end+.5,og);});
+  [[1,1],[2,.55],[3,.32],[4,.2],[5,.1],[6,.06]].forEach(([h,a])=>{const og=AC.createGain();og.gain.value=a;og.connect(lp);osc('sine',f*h,t,end+.5,og);});
 }
 function lead(m,t,dur,vel){
   const f=mtof(m),g=AC.createGain(),lp=AC.createBiquadFilter(),end=t+Math.max(dur,.06);
@@ -683,28 +688,31 @@ function lead(m,t,dur,vel){
     lfo.connect(lg);lg.connect(o1.frequency);lfo.start(t);lfo.stop(end+.4);live.add(lfo);lfo.onended=()=>live.delete(lfo);}
 }
 function bass(m,t,dur,vel){
-  const g=AC.createGain(),lp=AC.createBiquadFilter(),end=t+Math.max(dur,.05);lp.type='lowpass';lp.frequency.value=700;
-  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vel,t+.01);g.gain.setTargetAtTime(vel*.55,t+.02,.3);g.gain.setTargetAtTime(0,end,.05);
-  lp.connect(g);g.connect(OUT);osc('triangle',mtof(m),t,end+.4,lp);const g2=AC.createGain();g2.gain.value=.5;g2.connect(lp);osc('sine',mtof(m)*2,t,end+.4,g2);
+  // 小さいスピーカーでも聞こえるよう、2・3倍音を足してフィルターを開ける
+  const g=AC.createGain(),lp=AC.createBiquadFilter(),end=t+Math.max(dur,.05);lp.type='lowpass';lp.frequency.value=1600;
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vel,t+.01);g.gain.setTargetAtTime(vel*.55,t+.02,.4);g.gain.setTargetAtTime(0,end,.05);
+  lp.connect(g);g.connect(OUT);osc('triangle',mtof(m),t,end+.4,lp);
+  [[2,.8],[3,.35]].forEach(([h,a])=>{const gh=AC.createGain();gh.gain.value=a;gh.connect(lp);osc('sine',mtof(m)*h,t,end+.4,gh);});
 }
 const MV=()=>song.melVol/100*.34, AV=()=>song.accVol/100;
 function preview(d,t){
   audio();const now=AC.currentTime+.02;lead(midiOf(d),now,.4,MV()||.2);
-  const ch=chordAt(t);if(ch&&song.accomp!=='none')chordMidis(ch).forEach(m=>piano(m,now,.5,.07*AV()));
+  const ch=chordAt(t);if(ch&&song.accomp!=='none')chordMidis(ch).forEach(m=>piano(m,now,.5,.1*AV()));
 }
-function playChord(ch){audio();const now=AC.currentTime+.02;chordMidis(ch).forEach(m=>piano(m,now,1,.15));bass(chordMidis(ch)[0]-12,now,1,.25);}
+const ROLL=.012; // 和音の音をわずかにずらして重ね、3つの音を聞き分けやすくする
+function playChord(ch){audio();const now=AC.currentTime+.02;chordMidis(ch).forEach((m,i)=>piano(m,now+i*ROLL,1.1,.2));bass(chordMidis(ch)[0]-12,now,1.1,.32);}
 function schedule(t0){
   const sp=60/song.tempo/2,av=AV();
   song.notes.forEach(n=>lead(midiOf(n.d),t0+n.t*sp,n.len*sp*.93,MV()));
   if(song.accomp==='none'||av===0)return;
   segs().forEach(x=>{
     const ts=t0+x.t*sp,L=x.len,tones=chordMidis(x.ch),root=tones[0]-12;
-    if(song.accomp==='block'){tones.forEach(m=>piano(m,ts,L*sp*.96,.13*av));bass(root,ts,L*sp*.96,.3*av);}
-    else if(song.accomp==='beat'){bass(root,ts,Math.min(L,4)*sp*.9,.3*av);if(L===8)bass(tones[0]-12+(semi(x.ch.r+4)-semi(x.ch.r)),ts+4*sp,4*sp*.9,.24*av);
-      for(let k=0;k<L;k+=2)tones.forEach(m=>piano(m,ts+k*sp,sp*1.6,(k%4===0?.12:.085)*av));}
-    else if(song.accomp==='arp'){bass(root,ts,L*sp*.96,.26*av);
+    if(song.accomp==='block'){tones.forEach((m,i)=>piano(m,ts+i*ROLL,L*sp*.96,.18*av));bass(root,ts,L*sp*.96,.36*av);}
+    else if(song.accomp==='beat'){bass(root,ts,Math.min(L,4)*sp*.9,.36*av);if(L===8)bass(tones[0]-12+(semi(x.ch.r+4)-semi(x.ch.r)),ts+4*sp,4*sp*.9,.3*av);
+      for(let k=0;k<L;k+=2)tones.forEach((m,i)=>piano(m,ts+k*sp+i*ROLL,sp*1.7,(k%4===0?.17:.12)*av));}
+    else if(song.accomp==='arp'){bass(root,ts,L*sp*.96,.32*av);
       const up=[...tones,tones[0]+12],seq=up.length===4?[0,1,2,3,2,1,2,3]:[0,1,2,3,4,3,2,1];
-      for(let k=0;k<L;k++)piano(up[seq[k%8]]||up[seq[k%8]%up.length],ts+k*sp,sp*2.2,.11*av);}
+      for(let k=0;k<L;k++)piano(up[seq[k%8]]||up[seq[k%8]%up.length],ts+k*sp,sp*2.2,.16*av);}
   });
 }
 let playing=false,playT0=0,queued=false,nextT0=0,raf=0;
