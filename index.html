@@ -67,6 +67,13 @@ select{padding:6px 8px;border-radius:9px;border:1px solid #c9c5b8;background:#ff
 /* 楽譜 */
 #score svg{display:block;width:100%;height:auto}
 .scorehead{display:none}
+/* 再生ボタン（画面の中にも置く） */
+.pbtn{background:#ffcf33;border-color:#e0b100;font-weight:800}
+.pbtn:hover{background:#ffd84f}
+.pbtn.stop{background:#ff7a7a;border-color:#e05555}
+.keyhint{font-size:13px;color:var(--sub)}
+.keyhint kbd,.transport kbd{display:inline-block;border:1px solid #b9b5a8;border-bottom-width:2px;border-radius:5px;padding:0 6px;font:inherit;font-size:12px;background:#fff;color:var(--ink)}
+.transport .keyhint{color:#cfd3f0}
 /* 歌詞 */
 #lyrics{width:100%;min-height:64px;padding:8px 10px;border-radius:10px;border:1px solid #c9c5b8;font:inherit;font-size:17px;line-height:1.6;resize:vertical}
 .lyrinfo{font-size:14px;margin-top:6px}
@@ -163,6 +170,7 @@ select{padding:6px 8px;border-radius:9px;border:1px solid #c9c5b8;background:#ff
   <section class="panel">
     <h2><span class="num">3</span>メロディを作る <span class="hint">マスをクリックで音を置く・もう一度クリックで消す</span></h2>
     <div class="tools">
+      <div class="grp"><button class="btn big pbtn" id="bPlay3">▶ 再生</button><span class="keyhint"><kbd>スペース</kbd>キーでも再生・停止</span></div>
       <div class="grp"><span>音の長さ</span><div class="lens" id="lens"></div></div>
       <div class="grp"><span>ルール</span>
         <select id="modeSel">
@@ -200,7 +208,7 @@ select{padding:6px 8px;border-radius:9px;border:1px solid #c9c5b8;background:#ff
     <h2><span class="num">5</span>歌詞をつけて歌わせる <span class="hint">ひらがなで書くと、音符に1つずつのって歌います</span></h2>
     <textarea id="lyrics" placeholder="例：はるのかぜ ふいてきた（1つの音に1文字。「きゃ」「しゅ」などは2文字で1つの音）"></textarea>
     <div class="row" style="margin-top:8px">
-      <button class="btn big" id="bSing">♪ 歌声で再生</button>
+      <button class="btn big pbtn" id="bSing">♪ 歌声で再生</button>
       <span class="grp"><span>声</span><select id="voiceSel" aria-label="声">
         <option value="f">女声（楽譜の高さ）</option>
         <option value="m">男声（1オクターブ下）</option>
@@ -208,6 +216,7 @@ select{padding:6px 8px;border-radius:9px;border:1px solid #c9c5b8;background:#ff
       <span class="lyrinfo" id="lyrInfo"></span>
     </div>
     <ul class="lyrtips">
+      <li>止めるときは、もう一度ボタンをおすか <kbd>スペース</kbd> キー（歌詞を書いている間は、欄の外をクリックしてから）。</li>
       <li>のばす音は「ー」（例：そ・ら・ー）。小さい「っ」は前の音といっしょ（き<b>っ</b>・て）。空白や改行は区切りに使えます（歌には関係しません）。</li>
       <li>「わたしは」の「は」は、聞こえるとおり<b>「わ」</b>と書こう。「を」は「お」と歌います。</li>
       <li>歌声はこのアプリの中で作った合成の声です。ことばが少し聞き取りにくいときは、テンポをゆっくりにすると聞き取りやすくなります。</li>
@@ -222,6 +231,7 @@ select{padding:6px 8px;border-radius:9px;border:1px solid #c9c5b8;background:#ff
 
 <div class="transport">
   <button class="play" id="bPlay">▶ 再生</button>
+  <span class="keyhint"><kbd>スペース</kbd>で再生・停止</span>
   <label>テンポ <input type="range" id="tempo" min="50" max="160" step="2"> <b id="tempoV"></b></label>
   <label>伴奏 <select id="accSel">
     <option value="beat">4分きざみ</option>
@@ -266,7 +276,7 @@ select{padding:6px 8px;border-radius:9px;border:1px solid #c9c5b8;background:#ff
     <li>最後は<b>Ⅰの和音＋ド</b>で終わると「おしまい」の感じが出る。Ⅴで止めると「？」の感じ。</li>
     <li>同じリズムを<b>くり返す</b>と、まとまりのあるメロディになる。</li>
   </ol>
-  <p class="note-s">キーボード：1〜6 で音の長さ、スペースで再生・停止、Ctrl+Z でもどす。</p>
+  <p class="note-s">キーボード：<b>スペースで再生・停止</b>、1〜6 で音の長さ、Ctrl+Z でもどす。</p>
   <div class="row"><button class="btn" id="bCloseHelp" style="margin-left:auto">閉じる</button></div>
 </div></div>
 
@@ -768,10 +778,10 @@ function pumpAudio(){
 function startPlay(){
   audio();
   // 歌声がまだできていなければ、「作っています」を見せてから作る（計算中は画面が止まるため）
-  if(vocStale()){stopPlay(true);toast('歌声を作っています…');$('#bPlay').textContent='… 準備中';clearTimeout(prepT);prepT=setTimeout(()=>{vocalBuffer();startPlay();},120);return;}
+  if(vocStale()){stopPlay(true);toast('歌声を作っています…');setPlayUI('prep');clearTimeout(prepT);prepT=setTimeout(()=>{vocalBuffer();startPlay();},120);return;}
   stopPlay(true);playing=true;
   newCycle(AC.currentTime+.12);pumpAudio();pump=setInterval(pumpAudio,60);
-  $('#bPlay').textContent='■ 停止';$('#bPlay').classList.add('stop');
+  setPlayUI('play');
   const tick=()=>{if(!playing)return;
     const now=AC.currentTime;
     if(!song.loop&&now>=cyc.t0+cyc.dur){stopPlay();return;}
@@ -781,11 +791,17 @@ function startPlay(){
     raf=requestAnimationFrame(tick);};
   tick();
 }
+// 再生ボタン（下のバー・3・5）の表示をそろえる
+function setPlayUI(st){
+  const lab={play:'■ 停止',prep:'… 準備中',stop:'▶ 再生'}[st];
+  [$('#bPlay'),$('#bPlay3')].forEach(b=>{b.textContent=lab;b.classList.toggle('stop',st==='play');});
+  const sg=$('#bSing');sg.textContent=st==='stop'?'♪ 歌声で再生':st==='prep'?'… 準備中':'■ 停止';sg.classList.toggle('stop',st==='play');
+}
 function stopPlay(keep){
   playing=false;cancelAnimationFrame(raf);clearInterval(pump);cyc=null;lastPh=-2;
   live.forEach(o=>{try{o.stop();}catch(e){}});live.clear();
   drawPlayhead(-1);
-  if(!keep){$('#bPlay').textContent='▶ 再生';$('#bPlay').classList.remove('stop');}
+  if(!keep)setPlayUI('stop');
 }
 function drawPlayhead(pos){
   document.querySelectorAll('#grid svg').forEach(svg=>{const s=+svg.dataset.sys,ph=svg.querySelector('.ph');
@@ -1102,11 +1118,11 @@ $('#melVol').oninput=e=>{song.melVol=+e.target.value;persist();};
 $('#accVol').oninput=e=>{song.accVol=+e.target.value;persist();};
 $('#showSolf').onchange=e=>{song.showSolf=e.target.checked;renderScore();persist();};
 $('#showColor').onchange=e=>{song.showColor=e.target.checked;renderScore();persist();};
-$('#bPlay').onclick=()=>playing?stopPlay():startPlay();
+$('#bPlay').onclick=$('#bPlay3').onclick=()=>playing?stopPlay():startPlay();
 $('#lyrics').oninput=e=>{song.lyrics=e.target.value;LYR=lyricMap();renderLyrInfo();renderGrid();renderScore();persist();prepVocal();};
 $('#toneSel').onchange=e=>{song.tone=e.target.value;persist();if(playing)startPlay();else prepVocal();};
 $('#voiceSel').onchange=e=>{song.voice=e.target.value;persist();if(playing)startPlay();else prepVocal();};
-$('#bSing').onclick=()=>{if(!song.notes.length)return toast('先に 3 でメロディを作ろう');song.tone='voice';$('#toneSel').value='voice';persist();stopPlay();startPlay();};
+$('#bSing').onclick=()=>{if(playing)return stopPlay();if(!song.notes.length)return toast('先に 3 でメロディを作ろう');song.tone='voice';$('#toneSel').value='voice';persist();stopPlay();startPlay();};
 $('#bNew').onclick=()=>{if(song.notes.length&&!confirm('新しい曲を始めますか？（今の曲は「保存」していなければ消えます）'))return;stopPlay();pushUndo();song=newSong();syncControls();render();};
 $('#bSave').onclick=saveSong;
 $('#bOpen').onclick=openList;
