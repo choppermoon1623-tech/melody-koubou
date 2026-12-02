@@ -67,6 +67,12 @@ select{padding:6px 8px;border-radius:9px;border:1px solid #c9c5b8;background:#ff
 /* 楽譜 */
 #score svg{display:block;width:100%;height:auto}
 .scorehead{display:none}
+/* 歌詞 */
+#lyrics{width:100%;min-height:64px;padding:8px 10px;border-radius:10px;border:1px solid #c9c5b8;font:inherit;font-size:17px;line-height:1.6;resize:vertical}
+.lyrinfo{font-size:14px;margin-top:6px}
+.lyrinfo .bad{color:var(--bad);font-weight:700}
+.lyrtips{font-size:13px;color:var(--sub);margin:6px 0 0;padding-left:1.2em}
+.lyrtips li{margin:2px 0}
 /* しんだん */
 .checks{list-style:none;padding:0;margin:0;display:grid;gap:6px}
 .checks li{display:flex;gap:10px;align-items:flex-start;padding:7px 10px;border-radius:10px;background:#f7f5ef;font-size:14px}
@@ -191,7 +197,25 @@ select{padding:6px 8px;border-radius:9px;border:1px solid #c9c5b8;background:#ff
   </section>
 
   <section class="panel">
-    <h2><span class="num">5</span>メロディしんだん <span class="hint">作りながら自動でチェックします</span></h2>
+    <h2><span class="num">5</span>歌詞をつけて歌わせる <span class="hint">ひらがなで書くと、音符に1つずつのって歌います</span></h2>
+    <textarea id="lyrics" placeholder="例：はるのかぜ ふいてきた（1つの音に1文字。「きゃ」「しゅ」などは2文字で1つの音）"></textarea>
+    <div class="row" style="margin-top:8px">
+      <button class="btn big" id="bSing">♪ 歌声で再生</button>
+      <span class="grp"><span>声</span><select id="voiceSel" aria-label="声">
+        <option value="f">女声（楽譜の高さ）</option>
+        <option value="m">男声（1オクターブ下）</option>
+      </select></span>
+      <span class="lyrinfo" id="lyrInfo"></span>
+    </div>
+    <ul class="lyrtips">
+      <li>のばす音は「ー」（例：そ・ら・ー）。小さい「っ」は前の音といっしょ（き<b>っ</b>・て）。空白や改行は区切りに使えます（歌には関係しません）。</li>
+      <li>「わたしは」の「は」は、聞こえるとおり<b>「わ」</b>と書こう。「を」は「お」と歌います。</li>
+      <li>歌声はこのアプリの中で作った合成の声です。ことばが少し聞き取りにくいときは、テンポをゆっくりにすると聞き取りやすくなります。</li>
+    </ul>
+  </section>
+
+  <section class="panel">
+    <h2><span class="num">6</span>メロディしんだん <span class="hint">作りながら自動でチェックします</span></h2>
     <ul class="checks" id="checks"></ul>
   </section>
 </main>
@@ -204,6 +228,10 @@ select{padding:6px 8px;border-radius:9px;border:1px solid #c9c5b8;background:#ff
     <option value="arp">アルペジオ</option>
     <option value="block">のばす</option>
     <option value="none">なし（メロディだけ）</option>
+  </select></label>
+  <label>メロディの音 <select id="toneSel">
+    <option value="inst">楽器</option>
+    <option value="voice">歌声</option>
   </select></label>
   <label><input type="checkbox" id="loopChk"> くり返す</label>
   <label>メロディ <input type="range" id="melVol" min="0" max="100"></label>
@@ -228,6 +256,7 @@ select{padding:6px 8px;border-radius:9px;border:1px solid #c9c5b8;background:#ff
     <li><b>コード進行を選ぶ</b>：カードから選びます。3 の上の段の「和音の箱」をクリックすると、1小節ずつ自分で変えられます。</li>
     <li><b>メロディを作る</b>：音の長さを選んで、マスをクリック。もう一度クリックすると消えます。</li>
     <li><b>聴いて直す</b>：▶再生で伴奏といっしょに聴けます。スペースキーでも再生・停止できます。</li>
+    <li><b>歌わせる</b>：5 に歌詞をひらがなで書いて「♪ 歌声で再生」。下の「メロディの音」で楽器と歌声を切りかえられます。</li>
   </ol>
   <h3>メロディが和音に合うコツ</h3>
   <ol class="rules">
@@ -298,7 +327,7 @@ const LENNAME={1:'8分音符',2:'4分音符',3:'付点4分音符',4:'2分音符'
 
 /* ===== 状態 ===== */
 const LS_CUR='melodyKoubou.current', LS_SONGS='melodyKoubou.songs';
-function newSong(){return {v:1,id:null,title:'',author:'',key:0,tempo:96,bars:clone(PATTERNS[0].bars),notes:[],mode:'strong',accomp:'beat',loop:true,melVol:80,accVol:60,showSolf:true,showColor:true};}
+function newSong(){return {v:1,id:null,title:'',author:'',key:0,tempo:96,bars:clone(PATTERNS[0].bars),notes:[],mode:'strong',accomp:'beat',loop:true,melVol:80,accVol:60,showSolf:true,showColor:true,lyrics:'',tone:'inst',voice:'f'};}
 let song=load()||newSong();
 let curLen=2, undoSt=[], redoSt=[];
 function load(){try{const s=JSON.parse(localStorage.getItem(LS_CUR));return s&&s.bars?Object.assign(newSong(),s):null;}catch(e){return null;}}
@@ -419,13 +448,14 @@ function renderGrid(){
       const [col,w]=t%8===0?['#555',2]:t%4===0?['#a9a69c',1.3]:t%2===0?['#cdcac0',1]:['#e9e6de',.8];
       g+=`<line x1="${x}" x2="${x}" y1="${HH}" y2="${H}" stroke="${col}" stroke-width="${w}"/>`;}
     for(let b=t0/8;b<t1/8;b++)g+=`<text x="${LW+(b*8-t0)*COLW+4}" y="${H-4}" font-size="10" fill="#999">${b+1}</text>`;
-    // 音符
+    // 音符（歌詞があれば、ブロックの中に歌詞も書く）
     song.notes.filter(n=>n.t>=t0&&n.t<t1).forEach(n=>{
       const i=ROWS.indexOf(n.d);if(i<0)return;
       const st=noteStatus(n),fill=st==='ct'?'var(--ct)':st==='nct'?'var(--nct)':'var(--bad)';
-      const x=LW+(n.t-t0)*COLW+1.5,y=HH+i*RH+2,w=n.len*COLW-3;
+      const x=LW+(n.t-t0)*COLW+1.5,y=HH+i*RH+2,w=n.len*COLW-3,ly=LYR.get(n);
       g+=`<rect x="${x}" y="${y}" width="${w}" height="${RH-4}" rx="5" fill="${fill}"/>`;
-      if(w>18)g+=`<text x="${x+5}" y="${y+RH/2+3}" font-size="12" font-weight="700" fill="#fff" pointer-events="none">${SOLF[mod(n.d,7)]}</text>`;
+      const label=ly?(w>44?`${SOLF[mod(n.d,7)]} <tspan fill="#ffe680">${esc(ly)}</tspan>`:`<tspan fill="#ffe680">${esc(ly)}</tspan>`):SOLF[mod(n.d,7)];
+      if(w>18)g+=`<text x="${x+5}" y="${y+RH/2+3}" font-size="12" font-weight="700" fill="#fff" pointer-events="none">${label}</text>`;
     });
     g+=`<rect class="ghost" x="0" y="0" width="0" height="${RH-4}" rx="5" fill="#3b4cca" fill-opacity=".25" stroke="#3b4cca" stroke-dasharray="3 2" pointer-events="none" visibility="hidden"/>
       <line class="ph" x1="0" x2="0" y1="0" y2="${H}" stroke="#ff3b6b" stroke-width="2.5" visibility="hidden" pointer-events="none"/></svg>`;
@@ -570,7 +600,9 @@ function scoreSVG(opt={}){
           }
         }
         if(ev.tie&&!ev.beam)g+=tieSVG(hx,yy,ev.tie,xOf,st<4);
-        if(ev.first&&song.showSolf)g+=`<text x="${hx+HEADW/2}" y="${by+SBOT+56}" text-anchor="middle" font-size="12" fill="${cl}">${SOLF[mod(ev.n.d,7)]}</text>`;
+        const ly=ev.first&&LYR.get(ev.n);
+        if(ly)g+=`<text x="${hx+HEADW/2}" y="${by+SBOT+50}" text-anchor="middle" font-size="15" font-weight="700" fill="#111">${esc(ly)}</text>`;
+        if(ev.first&&song.showSolf)g+=`<text x="${hx+HEADW/2}" y="${by+SBOT+(LYR.size?66:56)}" text-anchor="middle" font-size="12" fill="${cl}">${SOLF[mod(ev.n.d,7)]}</text>`;
       });
     }
   }
@@ -642,6 +674,7 @@ function renderStatus(){
 
 /* ===== まとめて描く ===== */
 function render(){
+  LYR=lyricMap();renderLyrInfo();prepVocal();
   renderKey();renderPatterns();renderGrid();renderScore();renderStatus();renderChecks();
   $('#bUndo').disabled=!undoSt.length;$('#bRedo').disabled=!redoSt.length;
   persist();
@@ -650,6 +683,7 @@ function syncControls(){
   $('#title').value=song.title;$('#author').value=song.author;$('#modeSel').value=song.mode;$('#accSel').value=song.accomp;
   $('#tempo').value=song.tempo;$('#tempoV').textContent=song.tempo;$('#loopChk').checked=song.loop;
   $('#melVol').value=song.melVol;$('#accVol').value=song.accVol;$('#showSolf').checked=song.showSolf;$('#showColor').checked=song.showColor;
+  $('#lyrics').value=song.lyrics||'';$('#toneSel').value=song.tone||'inst';$('#voiceSel').value=song.voice||'f';
 }
 
 /* ===== 音 ===== */
@@ -703,7 +737,8 @@ function playChord(ch){audio();const now=AC.currentTime+.02;chordMidis(ch).forEa
 // 1周ぶんの音を「時刻＋鳴らす関数」の一覧にする（t0＝曲の頭の時刻）
 function events(t0){
   const sp=60/song.tempo/2,av=AV(),mv=MV(),ev=[],at=(t,fn)=>ev.push({t,fn});
-  song.notes.forEach(n=>{const t=t0+n.t*sp;at(t,()=>lead(midiOf(n.d),t,n.len*sp*.93,mv));});
+  if(song.tone==='voice'&&song.notes.length){const vb=vocalBuffer();if(vb)at(t0-SING_PRE,()=>playVocal(vb,t0-SING_PRE));}   // 歌声は1周ぶんを1本の音にして鳴らす
+  else song.notes.forEach(n=>{const t=t0+n.t*sp;at(t,()=>lead(midiOf(n.d),t,n.len*sp*.93,mv));});
   if(song.accomp!=='none'&&av>0) segs().forEach(x=>{
     const ts=t0+x.t*sp,L=x.len,tones=chordMidis(x.ch),root=tones[0]-12;
     if(song.accomp==='block')at(ts,()=>{tones.forEach((m,i)=>piano(m,ts+i*ROLL,L*sp*.96,.18*av));bass(root,ts,L*sp*.96,.36*av);});
@@ -719,7 +754,7 @@ function events(t0){
 function schedule(t0){events(t0).forEach(e=>e.fn());}   // 1周ぶんを一度に予約（書き出し・確認用）
 // 再生は「少し先（LOOK秒）までの音だけ」をこまめに予約する。一度に大量の音を作らないので途切れにくい
 const LOOK=.45;
-let playing=false,cyc=null,pump=0,raf=0,lastPh=-2;
+let prepT=0,playing=false,cyc=null,pump=0,raf=0,lastPh=-2;
 function newCycle(t0){const sp=60/song.tempo/2;cyc={t0,sp,dur:total()*sp,ev:events(t0),i:0,prev:cyc&&playing?{t0:cyc.t0,sp:cyc.sp}:null};}
 function pumpAudio(){
   if(!playing)return;const now=AC.currentTime;
@@ -731,7 +766,10 @@ function pumpAudio(){
   }
 }
 function startPlay(){
-  audio();stopPlay(true);playing=true;
+  audio();
+  // 歌声がまだできていなければ、「作っています」を見せてから作る（計算中は画面が止まるため）
+  if(vocStale()){stopPlay(true);toast('歌声を作っています…');$('#bPlay').textContent='… 準備中';clearTimeout(prepT);prepT=setTimeout(()=>{vocalBuffer();startPlay();},120);return;}
+  stopPlay(true);playing=true;
   newCycle(AC.currentTime+.12);pumpAudio();pump=setInterval(pumpAudio,60);
   $('#bPlay').textContent='■ 停止';$('#bPlay').classList.add('stop');
   const tick=()=>{if(!playing)return;
@@ -757,6 +795,220 @@ function drawPlayhead(pos){
   if(pos<0){sph.setAttribute('visibility','hidden');return;}
   const b=Math.floor(pos/8),s=Math.floor(b/4),k=b%4,bx=scoreGeom.startX+k*scoreGeom.BW,x=bx+16+((pos%8)/8)*(scoreGeom.BW-26);
   sph.setAttribute('x1',x);sph.setAttribute('x2',x);sph.setAttribute('y1',s*SYSH+STOP-14);sph.setAttribute('y2',s*SYSH+SBOT+14);sph.setAttribute('visibility','visible');
+}
+
+/* ===== 歌声（このアプリの中で作る合成の声・通信なし） =====
+   しくみ：声帯の振動（パルス）を、口の形で決まる共鳴（フォルマント）に通して母音を作り、
+   子音は「息の音（ノイズ）」「口をふさぐ」「鼻にぬく」などを母音の前に足す。
+   曲1周ぶんを再生の前にまとめて計算し、1本の音として鳴らす（Chromebook でも途切れにくい）。 */
+const SING_SR=24000,SING_HOP=48,SING_PRE=.3;   // 1コマ＝2ms。曲の頭より0.3秒前から作る（歌い出しの子音のため）
+const VOW={a:[850,1250,2850],i:[320,2700,3300],u:[380,1500,2600],e:[550,2150,2900],o:[500,900,2850]};   // 女声の第1〜3フォルマント（Hz）
+const KTAB={};
+{const rows={'':'あいうえお',k:'かきくけこ',g:'がぎぐげご',s:'さしすせそ',z:'ざじずぜぞ',t:'たちつてと',d:'だぢづでど',n:'なにぬねの',h:'はひふへほ',b:'ばびぶべぼ',p:'ぱぴぷぺぽ',m:'まみむめも',r:'らりるれろ'};
+  for(const c in rows)[...rows[c]].forEach((ch,i)=>KTAB[ch]={c,v:'aiueo'[i]});
+  Object.assign(KTAB,{'し':{c:'sh',v:'i'},'じ':{c:'j',v:'i'},'ち':{c:'ch',v:'i'},'つ':{c:'ts',v:'u'},'ぢ':{c:'j',v:'i'},'づ':{c:'z',v:'u'},'ふ':{c:'f',v:'u'},'ひ':{c:'hy',v:'i'},
+    'や':{c:'y',v:'a'},'ゆ':{c:'y',v:'u'},'よ':{c:'y',v:'o'},'わ':{c:'w',v:'a'},'を':{c:'',v:'o'},'ん':{c:'N',v:'N'},'ゔ':{c:'b',v:'u'},
+    'ぁ':{c:'',v:'a'},'ぃ':{c:'',v:'i'},'ぅ':{c:'',v:'u'},'ぇ':{c:'',v:'e'},'ぉ':{c:'',v:'o'},'ゎ':{c:'w',v:'a'},'ゐ':{c:'',v:'i'},'ゑ':{c:'',v:'e'}});}
+const SMALL_Y='ゃゅょ',SMALL_V='ぁぃぅぇぉゎ';
+// 歌詞の文字列 → 1音ずつ（モーラ）に分ける。読めない字は bad に入れる
+function splitMora(text){
+  const s=String(text||'').replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-0x60)).replace(/[～〜]/g,'ー');
+  const out=[],bad=[];
+  for(const ch of s){
+    if(/[\s　、。，．,.!?！？「」『』（）()・\/／-]/.test(ch))continue;
+    if((SMALL_Y+SMALL_V+'っ').includes(ch)&&out.length&&out[out.length-1]!=='ー'&&!out[out.length-1].endsWith('っ')){out[out.length-1]+=ch;continue;}
+    if(ch==='っ')continue;
+    if(ch==='ー'||KTAB[ch]){out.push(ch);continue;}
+    if(!bad.includes(ch))bad.push(ch);
+  }
+  return {moras:out,bad};
+}
+// 1音（モーラ）→ 子音・母音
+function moraInfo(m){
+  if(m==='ー')return {ext:true};
+  let q=false;if(m.length>1&&m.endsWith('っ')){q=true;m=m.slice(0,-1);}
+  const b=KTAB[m[0]];if(!b)return null;
+  const o={c:b.c,v:b.v,pal:false,q};
+  const sm=m[1];
+  if(sm&&SMALL_Y.includes(sm)){o.v={'ゃ':'a','ゅ':'u','ょ':'o'}[sm];
+    if(b.c==='')o.c='y';else if(!['sh','j','ch','hy','y'].includes(b.c))o.pal=true;}
+  else if(sm&&SMALL_V.includes(sm)){o.v=KTAB[sm].v;if(b.c==='')o.c=m[0]==='う'?'w':'';}
+  return o;
+}
+let LYR=new Map();
+function lyricMap(){const mp=new Map(),{moras}=splitMora(song.lyrics);[...song.notes].sort((a,b)=>a.t-b.t).forEach((n,i)=>{if(moras[i])mp.set(n,moras[i]);});return mp;}
+function renderLyrInfo(){
+  const {moras,bad}=splitMora(song.lyrics),n=song.notes.length,el=$('#lyrInfo');if(!el)return;
+  let t=`音 <b>${n}</b>こ ／ 歌詞 <b>${moras.length}</b>音`;
+  if(!moras.length)t+='　→ 歌詞がないときは「ら」で歌います';
+  else if(moras.length<n)t+=`　→ あと<b>${n-moras.length}</b>音（たりない音は「ら」で歌います）`;
+  else if(moras.length>n)t+=`　→ <span class="bad">歌詞が${moras.length-n}音あまっています</span>`;
+  else t+='　→ ぴったり！';
+  if(bad.length)t+=`<br><span class="bad">歌えない字：${esc(bad.join(' '))}</span>（ひらがな・カタカナで書こう）`;
+  el.innerHTML=t;
+}
+// 子音の動き：口をふさぐ(clos)・破裂(burst)・息(asp)・こすれる音(fric)・鼻音・わたり
+function consPhases(c,v,pal){
+  const P=[],front=v==='i'||v==='e';
+  const clos=(d,vb)=>P.push({d,av:vb?.25:0,F:'L'});
+  const burst=(d,ff,fb,a)=>P.push({d,burst:a,ff,fb,F:'L'});
+  const asp=(d,a,F='L')=>P.push({d,ah:a,F});
+  const fric=(d,ff,fb,a,av=0)=>P.push({d,af:a,ff,fb,av,F:'L'});
+  switch(c){
+    case 'k':clos(.045);burst(.015,front?3000:1800,700,1.3);asp(.04,.45);break;
+    case 'g':clos(.035,1);burst(.01,front?3000:1800,800,.8);break;
+    case 't':clos(.045);burst(.010,4200,1500,.9);asp(.025,.3);break;
+    case 'd':clos(.035,1);burst(.008,4000,1500,.5);break;
+    case 'p':clos(.05);burst(.010,1200,2000,.6);asp(.03,.3);break;
+    case 'b':clos(.04,1);burst(.008,1200,2000,.35);break;
+    case 's':fric(.10,5800,1800,.55);break;
+    case 'sh':fric(.11,3300,1600,.55);break;
+    case 'z':clos(.02,1);fric(.06,5800,1800,.35,.3);break;
+    case 'j':clos(.02,1);fric(.06,3300,1600,.35,.3);break;
+    case 'ts':clos(.04);fric(.065,5800,1800,.5);break;
+    case 'ch':clos(.04);fric(.065,3300,1600,.5);break;
+    case 'h':asp(.075,.45,'V');break;
+    case 'hy':fric(.075,3600,1800,.35);P[0].ah=.2;break;
+    case 'f':fric(.075,1800,3000,.25);P[0].ah=.25;break;
+    case 'n':P.push({d:.08,av:1.8,F:[250,1700,2600],B:[60,600,600]});break;
+    case 'm':P.push({d:.08,av:1.8,F:[250,1000,2300],B:[60,600,600]});break;
+    case 'r':P.push({d:.025,av:.12,F:[300,1650,2500],B:[150,250,300]});break;
+    case 'y':P.push({d:.06,av:.75,F:[290,2450,3100]});break;
+    case 'w':P.push({d:.06,av:.75,F:[330,760,2600]});break;
+  }
+  if(pal)P.push({d:.045,av:.75,F:[290,2400,3050]});
+  return P;
+}
+// 子音のときの口の形（フォルマントの行き先）
+function locusF(c,v,FV){
+  if('pbfm'.includes(c))return [250,900,FV[2]];
+  if(['k','g'].includes(c)){const f2=(v==='i'||v==='e')?2400:1500;return [280,f2,f2+500];}
+  if(['sh','j','ch','hy','y'].includes(c))return [280,2300,3000];
+  return [280,1750,2700];
+}
+function smoothArr(a,w){
+  const n=a.length,h=w>>1,ps=new Float64Array(n+1);for(let i=0;i<n;i++)ps[i+1]=ps[i]+a[i];
+  for(let i=0;i<n;i++){const lo=Math.max(0,i-h),hi=Math.min(n,i+h+1);a[i]=(ps[hi]-ps[lo])/(hi-lo);}
+}
+// plan：[{s,e（秒）,midi,strong,m:moraInfo}]、opt：{male,dur}。戻り値は SING_SR の Float32Array
+function singRender(plan,opt){
+  const SR=SING_SR,H=SING_HOP,fps=SR/H,male=!!opt.male,fs=male?.86:1,NF=Math.ceil(opt.dur*fps)+2;
+  const A=()=>new Float32Array(NF);
+  const P={av:A(),ah:A(),af:A(),ff:A().fill(3000),fb:A().fill(2000),F1:A(),F2:A(),F3:A(),B1:A(),B2:A(),B3:A(),pt:A()};
+  const setF=new Uint8Array(NF),setP=new Uint8Array(NF),bursts=[];
+  const fr=t=>Math.max(0,Math.min(NF,Math.round(t*fps)));
+  const put=(a,b,o)=>{for(let i=fr(a),i1=fr(b);i<i1;i++){
+    if(o.av!=null)P.av[i]=typeof o.av==='function'?o.av(i/fps):o.av;
+    if(o.ah!=null)P.ah[i]=o.ah;
+    if(o.af!=null){P.af[i]=o.af;P.ff[i]=o.ff*(male?.9:1);P.fb[i]=o.fb;}
+    if(o.F){P.F1[i]=o.F[0]*fs;P.F2[i]=o.F[1]*fs;P.F3[i]=o.F[2]*fs;const B=o.B||[80,100,150];P.B1[i]=B[0];P.B2[i]=B[1];P.B3[i]=B[2];setF[i]=1;}
+    if(o.pt!=null){P.pt[i]=o.pt;setP[i]=1;}}};
+  const legato=(a,b)=>a&&b&&Math.abs(a.e-b.s)<1e-6;
+  // 1回目：母音の形と子音の長さを決める
+  let prevV='a';
+  plan.forEach((x,i)=>{
+    const m=x.m.ext?{c:'',v:prevV,ext:true}:x.m;x.mm=m;if(m.v!=='N')prevV=m.v;
+    x.pitch=x.midi-(male?12:0);const f0=440*2**((x.pitch-69)/12);
+    if(m.v==='N'){x.FV=[250,1700,2600];x.BV=[60,600,600];x.avV=1.4;}
+    else{x.FV=VOW[m.v].slice();x.avV=1;x.BV=[Math.max(80,f0*.2),Math.max(100,f0*.25),150];
+      if(f0>x.FV[0]*fs*.9)x.FV[0]=Math.min(f0*1.1,1100)/fs;}   // 高い音では口を大きめに開ける（ソプラノの歌い方）
+    x.ph=m.ext?[]:consPhases(m.c,m.v,m.pal);
+    let cd=x.ph.reduce((a,p)=>a+p.d,0);const prev=plan[i-1];
+    const room=legato(prev,x)?(prev.e-prev.s)*.45:x.s-(prev?prev.e:0)-.01;
+    x.k=cd>room?Math.max(0,room)/cd:1;x.cs=x.s-cd*x.k;
+  });
+  // 2回目：コマごとの目標値を置く
+  plan.forEach((x,i)=>{
+    const next=plan[i+1],dur=x.e-x.s,m=x.mm;
+    let ve=legato(x,next)?next.cs:x.e-Math.min(.05,dur*.2);
+    if(m.q)ve=Math.min(ve,x.e-Math.min(.12,dur*.4));
+    const amp=x.avV*(x.strong?1:.9);
+    put(x.s,ve,{av:t=>amp*(1-.12*Math.min(1,(t-x.s)/1.5)),ah:.02,F:x.FV,B:x.BV});
+    put(x.cs,Math.max(ve,x.s),{pt:x.pitch});
+    let t=x.cs;
+    x.ph.forEach(p=>{const d=p.d*x.k,F=p.F==='V'?x.FV:p.F==='L'?locusF(m.c,m.v,x.FV):p.F;
+      put(t,t+d,{av:p.av||0,ah:p.ah||0,af:p.af||0,ff:p.ff||3000,fb:p.fb||2000,F,B:p.B});
+      if(p.burst)bursts.push([t,t+d,p.burst,p.ff*(male?.9:1),p.fb]);t+=d;});
+    x.ve=ve;
+  });
+  // すきまは前後の値でうめてから、なめらかにつなぐ
+  const fill=(set,keys)=>{let nx=-1;for(let i=NF-1;i>=0;i--){if(set[i])nx=i;else if(nx>=0)keys.forEach(k=>P[k][i]=P[k][nx]);}   // 前のすきま＝次の音の形
+    const lastSet=set.lastIndexOf(1);if(lastSet>=0)for(let i=lastSet+1;i<NF;i++)keys.forEach(k=>P[k][i]=P[k][lastSet]);};       // 最後のあと＝最後の形
+  fill(setF,['F1','F2','F3','B1','B2','B3']);fill(setP,['pt']);
+  ['F1','F2','F3','B1','B2','B3'].forEach(k=>{smoothArr(P[k],10);smoothArr(P[k],10);});
+  ['av','ah','af'].forEach(k=>{smoothArr(P[k],4);smoothArr(P[k],4);});
+  smoothArr(P.pt,16);smoothArr(P.pt,16);
+  bursts.forEach(([a,b,amp,ff,fb])=>{for(let i=fr(a);i<fr(b);i++){P.af[i]=Math.max(P.af[i],amp);P.ff[i]=ff;P.fb[i]=fb;}});
+  // ビブラート（長い音だけ、だんだんかかる）と、わずかなゆらぎ
+  plan.forEach(x=>{const v0=x.s+.25;if(x.ve-v0<.1)return;
+    for(let i=fr(v0);i<fr(x.ve);i++){const t=i/fps;P.pt[i]+=.32*Math.min(1,(t-v0)/.35)*Math.sin(2*Math.PI*5.6*(t-v0));}});
+  for(let i=0;i<NF;i++){const t=i/fps;P.pt[i]+=.06*Math.sin(2*Math.PI*.7*t+1.3)+.04*Math.sin(2*Math.PI*1.9*t+.4);}
+  // 音を作る
+  const out=new Float32Array(NF*H),OQ=.6,tiltA=1-Math.exp(-2*Math.PI*3200/SR);
+  const co=new Float64Array(15),F45=[3800*fs,4700*fs];
+  const setC=(j,F,B)=>{const r=Math.exp(-Math.PI*B/SR),C=-r*r,Bc=2*r*Math.cos(2*Math.PI*Math.min(F,SR*.45)/SR);co[j*3]=1-Bc-C;co[j*3+1]=Bc;co[j*3+2]=C;};
+  const blep=(t,dt)=>{if(t<dt){const x=t/dt;return x+x-x*x-1;}if(t>1-dt){const x=(t-1)/dt;return x*x+x+x+1;}return 0;};
+  const VG=.06,NG=.5,FG=.5;   // 声・息・こすれる音の大きさのつり合い
+  let ph=0,lp=0,fz1=0,fy1=0,fy2=0,dcx=0,dcy=0,seed=22222;
+  let y10=0,y11=0,y20=0,y21=0,y30=0,y31=0,y40=0,y41=0,y50=0,y51=0;
+  const rnd=()=>{seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;return (seed|0)/2147483648;};   // 軽い乱数（ノイズ用）
+  setC(3,F45[0],250);setC(4,F45[1],300);
+  const a4=co[9],b4=co[10],c4=co[11],a5=co[12],b5=co[13],c5=co[14];
+  for(let f=0;f<NF-1;f++){
+    const a0=P.av[f],a1=P.av[f+1],h0=P.ah[f],h1=P.ah[f+1],q0=P.af[f],q1=P.af[f+1];
+    if(a0+a1+h0+h1+q0+q1<1e-4&&Math.abs(y50)+Math.abs(y51)+Math.abs(fy1)<1e-5){ph=0;continue;}   // 無音のところは計算しない
+    setC(0,P.F1[f],P.B1[f]);setC(1,P.F2[f],P.B2[f]);setC(2,P.F3[f],P.B3[f]);
+    const a1c=co[0],b1=co[1],c1=co[2],a2=co[3],b2=co[4],c2=co[5],a3=co[6],b3=co[7],c3=co[8];
+    const fric=q0+q1>1e-4||Math.abs(fy1)>1e-5;
+    let fA=0,fB=0,fC=0;if(fric){const r=Math.exp(-Math.PI*P.fb[f]/SR);fC=-r*r;fB=2*r*Math.cos(2*Math.PI*Math.min(P.ff[f],SR*.45)/SR);fA=1-fB-fC;}
+    const dt=440*2**((P.pt[f]-69)/12)/SR,o=f*H;
+    for(let j=0;j<H;j++){
+      const w=j/H,av=a0+(a1-a0)*w,ah=h0+(h1-h0)*w;
+      ph+=dt;if(ph>=1)ph-=1;
+      let g=0;if(ph<OQ){const u=ph/OQ;g=6.75*(2*u-3*u*u);}
+      let ps=ph-OQ;if(ps<0)ps+=1;g+=3.375*blep(ps,dt);
+      lp+=tiltA*(g-lp);
+      let x=lp*av*VG+rnd()*(ah+.03*av)*NG*.1,y;
+      y=a1c*x+b1*y10+c1*y11;y11=y10;y10=y;
+      y=a2*y+b2*y20+c2*y21;y21=y20;y20=y;
+      y=a3*y+b3*y30+c3*y31;y31=y30;y30=y;
+      y=a4*y+b4*y40+c4*y41;y41=y40;y40=y;
+      y=a5*y+b5*y50+c5*y51;y51=y50;y50=y;
+      let s=y;
+      if(fric){const nz2=rnd(),dz=nz2-fz1;fz1=nz2;const fy=fA*dz+fB*fy1+fC*fy2;fy2=fy1;fy1=fy;s+=fy*(q0+(q1-q0)*w)*FG;}
+      dcy=s-dcx+.995*dcy;dcx=s;out[o+j]=dcy;
+    }
+  }
+  // 音量をそろえる（声の部分の平均の大きさで合わせ、割れないように上限をかける）
+  let e=0,cnt=0,pk=0;for(let f=0;f<NF-1;f++){if(P.av[f]>.5)for(let j=0;j<H;j++){const v=out[f*H+j];e+=v*v;cnt++;}}
+  for(let i=0;i<out.length;i++)pk=Math.max(pk,Math.abs(out[i]));
+  let g=cnt?.28/Math.sqrt(e/cnt):1;if(pk*g>.98)g=.98/pk;
+  for(let i=0;i<out.length;i++)out[i]*=g;
+  return out;
+}
+// 今の曲から歌う計画を作る
+function singPlan(){
+  const sp=60/song.tempo/2,{moras}=splitMora(song.lyrics);
+  return [...song.notes].sort((a,b)=>a.t-b.t).map((n,i)=>({s:SING_PRE+n.t*sp,e:SING_PRE+(n.t+n.len)*sp,midi:midiOf(n.d),strong:isStrong(n.t),
+    m:(moras[i]&&moraInfo(moras[i]))||{c:'r',v:'a',pal:false,q:false}}));
+}
+let vocCache={key:'',buf:null},vocT=0;
+const vocKey=()=>JSON.stringify([song.notes,song.lyrics,song.key,song.tempo,song.voice,song.bars.length]);
+const vocStale=()=>song.tone==='voice'&&song.notes.length>0&&vocCache.key!==vocKey();
+function vocalBuffer(){
+  const key=vocKey();
+  if(vocCache.key===key&&vocCache.buf)return vocCache.buf;
+  const dur=SING_PRE+total()*60/song.tempo/2+.4;
+  const data=singRender(singPlan(),{male:song.voice==='m',dur});
+  const buf=AC.createBuffer(1,data.length,SING_SR);buf.copyToChannel(data,0);
+  vocCache={key,buf};return buf;
+}
+// 編集が止まったら、先に歌声を作っておく（▶を押したときにすぐ鳴るように）
+function prepVocal(){clearTimeout(vocT);vocT=setTimeout(()=>{if(AC&&vocStale())vocalBuffer();},700);}
+function playVocal(buf,when){
+  const src=AC.createBufferSource(),g=AC.createGain();src.buffer=buf;g.gain.value=song.melVol/100*.55;src.connect(g);g.connect(OUT);
+  const now=AC.currentTime;if(when<now)src.start(now,now-when);else src.start(when);
+  live.add(src);src.onended=()=>live.delete(src);
 }
 
 /* ===== おためしメロディ ===== */
@@ -851,6 +1103,10 @@ $('#accVol').oninput=e=>{song.accVol=+e.target.value;persist();};
 $('#showSolf').onchange=e=>{song.showSolf=e.target.checked;renderScore();persist();};
 $('#showColor').onchange=e=>{song.showColor=e.target.checked;renderScore();persist();};
 $('#bPlay').onclick=()=>playing?stopPlay():startPlay();
+$('#lyrics').oninput=e=>{song.lyrics=e.target.value;LYR=lyricMap();renderLyrInfo();renderGrid();renderScore();persist();prepVocal();};
+$('#toneSel').onchange=e=>{song.tone=e.target.value;persist();if(playing)startPlay();else prepVocal();};
+$('#voiceSel').onchange=e=>{song.voice=e.target.value;persist();if(playing)startPlay();else prepVocal();};
+$('#bSing').onclick=()=>{if(!song.notes.length)return toast('先に 3 でメロディを作ろう');song.tone='voice';$('#toneSel').value='voice';persist();stopPlay();startPlay();};
 $('#bNew').onclick=()=>{if(song.notes.length&&!confirm('新しい曲を始めますか？（今の曲は「保存」していなければ消えます）'))return;stopPlay();pushUndo();song=newSong();syncControls();render();};
 $('#bSave').onclick=saveSong;
 $('#bOpen').onclick=openList;
